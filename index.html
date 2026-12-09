@@ -105,6 +105,10 @@ textarea{min-height:80px;resize:vertical}
 .people{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .people .sub{display:block;font-size:.62rem;letter-spacing:.12em;color:var(--muted)}
 .people .total{grid-column:1/-1;color:var(--ink)}
+.names{grid-column:1/-1;display:grid;gap:12px;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
+.names .names-title{text-align:center;font-size:.8rem;letter-spacing:.2em;text-transform:uppercase;color:var(--gold)}
+.names .group{font-size:.66rem;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin-top:4px}
+.names input.missing{border-color:var(--rose)}
 .note{font-size:.85rem;color:var(--muted);text-align:center}
 .done{margin-top:16px;color:var(--rose)}
 
@@ -285,6 +289,7 @@ footer .bye-sign{font-family:var(--f-script);font-size:2.2rem;color:var(--gold);
             <select id="f-ninos" name="ninos"></select>
           </label>
           <p class="note total" id="total"></p>
+          <div class="names" id="nombres"></div>
         </div>
         <label for="f-msg">Mensaje (opcional)
           <textarea id="f-msg" name="mensaje" placeholder="Dejale unas palabras a la quinceañera"></textarea>
@@ -394,10 +399,39 @@ function calc(){
   const m = +form.mayores.value, n = +form.ninos.value;
   return { m, n, total: m * num(DATOS.precioMayores) + n * num(DATOS.precioMenores) };
 }
+// Nombres de cada persona que asiste (para armar la lista de invitados)
+const namesBox = document.getElementById("nombres");
+const saved = { m: [], n: [] };
+let shown = { m: -1, n: -1 }, autoFirst = true;
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+function renderNames(m, n){
+  if (m === shown.m && n === shown.n) return;
+  namesBox.querySelectorAll("input").forEach(i => { saved[i.dataset.t][+i.dataset.i] = i.value; });
+  if (autoFirst) saved.m[0] = form.nombre.value;
+  const field = (t, i, lbl) => `<label>${lbl} ${i + 1}<input data-t="${t}" data-i="${i}" autocomplete="off" autocapitalize="words" placeholder="Nombre y apellido" value="${esc(saved[t][i] || "")}"></label>`;
+  let html = m + n ? `<p class="names-title">¿Quiénes vienen?</p>` : "";
+  if (m) html += `<p class="group">Mayores</p>` + Array.from({length: m}, (_, i) => field("m", i, "Mayor")).join("");
+  if (n) html += `<p class="group">Niños</p>` + Array.from({length: n}, (_, i) => field("n", i, "Niño/a")).join("");
+  namesBox.innerHTML = html;
+  namesBox.hidden = !(m + n);
+  shown = { m, n };
+}
+// El "Mayor 1" se completa solo con "Tu nombre" mientras no lo cambien a mano
+form.nombre.addEventListener("input", () => {
+  const first = namesBox.querySelector('input[data-t="m"][data-i="0"]');
+  if (autoFirst && first) first.value = form.nombre.value;
+});
+namesBox.addEventListener("input", e => {
+  e.target.classList.remove("missing");
+  if (e.target.dataset.t === "m" && e.target.dataset.i === "0") autoFirst = false;
+});
+const listNames = t => Array.from(namesBox.querySelectorAll(`input[data-t="${t}"]`), i => "• " + i.value.trim()).join("\n");
+
 function update(){
   personas.hidden = form.asiste.value === "no";
   const { m, n, total } = calc();
   totalEl.textContent = m + n ? `Total a abonar: ${money(total)}` : "Elegí cuántas personas asisten";
+  renderNames(m, n);
 }
 form.addEventListener("change", update); update();
 form.addEventListener("submit", e=>{
@@ -407,7 +441,11 @@ form.addEventListener("submit", e=>{
   const si = form.asiste.value === "si";
   const { m, n, total } = calc();
   if(si && !(m + n)){ form.mayores.focus(); return; }
-  let txt = `XV de ${DATOS.nombre}\n${nombre}: ` + (si ? `¡Confirmo asistencia!\nMayores (10+): ${m}\nNiños (6 a 9): ${n}\nTotal: ${money(total)}` : `Lamentablemente no podré asistir.`);
+  if(si){
+    const empty = Array.from(namesBox.querySelectorAll("input")).filter(i => !i.value.trim());
+    if(empty.length){ empty.forEach(i => { i.classList.add("missing"); i.placeholder = "Escribí el nombre"; }); empty[0].focus(); return; }
+  }
+  let txt = `XV de ${DATOS.nombre}\n${nombre}: ` + (si ? `¡Confirmo asistencia!\nMayores (10+): ${m}` + (m ? `\n${listNames("m")}` : "") + `\nNiños (6 a 9): ${n}` + (n ? `\n${listNames("n")}` : "") + `\nTotal: ${money(total)}` : `Lamentablemente no podré asistir.`);
   if(form.mensaje.value.trim()) txt += `\nMensaje: ${form.mensaje.value.trim()}`;
   const w = DATOS.whatsapp[+form.dest.value || 0];
   const a = document.createElement("a");
